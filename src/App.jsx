@@ -5,6 +5,26 @@ function getErrorMessage(error) {
   return error instanceof Error ? error.message : 'An unexpected error occurred.'
 }
 
+function formatDueDate(dateString) {
+  if (!dateString) return null
+  const [year, month, day] = dateString.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function isOverdue(dateString) {
+  if (!dateString) return false
+  const [year, month, day] = dateString.split('-').map(Number)
+  const due = new Date(year, month - 1, day)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return due < today
+}
+
 function App() {
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(Boolean(supabase))
@@ -16,6 +36,7 @@ function App() {
 
   const [tasks, setTasks] = useState([])
   const [newTask, setNewTask] = useState('')
+  const [dueDate, setDueDate] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [isAdding, setIsAdding] = useState(false)
   const [deletingTaskId, setDeletingTaskId] = useState(null)
@@ -49,7 +70,7 @@ function App() {
       try {
         const { data, error: fetchError } = await supabase
           .from('tasks')
-          .select('id, created_at, title')
+          .select('id, created_at, title, due_date')
           .order('created_at', { ascending: true })
 
         if (fetchError) throw fetchError
@@ -115,13 +136,18 @@ function App() {
     try {
       const { data, error: insertError } = await supabase
         .from('tasks')
-        .insert({ title, user_id: session.user.id })
-        .select('id, created_at, title')
+        .insert({
+          title,
+          due_date: dueDate || null,
+          user_id: session.user.id,
+        })
+        .select('id, created_at, title, due_date')
         .single()
 
       if (insertError) throw insertError
       setTasks((currentTasks) => [...currentTasks, data])
       setNewTask('')
+      setDueDate('')
     } catch (insertError) {
       setError(getErrorMessage(insertError))
     } finally {
@@ -165,7 +191,7 @@ function App() {
 
   const cardStyle = {
     width: '100%',
-    maxWidth: '450px',
+    maxWidth: '480px',
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
     backdropFilter: 'blur(10px)',
     padding: '30px',
@@ -313,7 +339,7 @@ function App() {
           My Daily Goals &amp; Tasks
         </h2>
 
-        <form onSubmit={addTask} style={{ display: 'flex', gap: '10px', marginBottom: '20px' }}>
+        <form onSubmit={addTask} style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
           <input
             type="text"
             value={newTask}
@@ -322,8 +348,8 @@ function App() {
             aria-label="New task"
             disabled={!supabase}
             style={{
-              flex: 1,
-              minWidth: 0,
+              width: '100%',
+              boxSizing: 'border-box',
               padding: '12px',
               borderRadius: '8px',
               border: '1px solid #ccc',
@@ -331,22 +357,42 @@ function App() {
               outline: 'none',
             }}
           />
-          <button
-            type="submit"
-            disabled={!supabase || isAdding || !newTask.trim()}
-            style={{
-              padding: '12px 20px',
-              backgroundColor: '#2563eb',
-              color: 'white',
-              border: 'none',
-              borderRadius: '8px',
-              fontWeight: 'bold',
-              cursor: !supabase || isAdding || !newTask.trim() ? 'not-allowed' : 'pointer',
-              opacity: !supabase || isAdding || !newTask.trim() ? 0.7 : 1,
-            }}
-          >
-            {isAdding ? 'Adding...' : 'Add'}
-          </button>
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+              aria-label="Due date"
+              disabled={!supabase}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                padding: '10px 12px',
+                borderRadius: '8px',
+                border: '1px solid #ccc',
+                fontSize: '14px',
+                color: dueDate ? '#1e293b' : '#64748b',
+                outline: 'none',
+                backgroundColor: 'white',
+              }}
+            />
+            <button
+              type="submit"
+              disabled={!supabase || isAdding || !newTask.trim()}
+              style={{
+                padding: '10px 24px',
+                backgroundColor: '#2563eb',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontWeight: 'bold',
+                cursor: !supabase || isAdding || !newTask.trim() ? 'not-allowed' : 'pointer',
+                opacity: !supabase || isAdding || !newTask.trim() ? 0.7 : 1,
+              }}
+            >
+              {isAdding ? 'Adding...' : 'Add'}
+            </button>
+          </div>
         </form>
 
         {error && (
@@ -361,40 +407,54 @@ function App() {
           <p style={{ color: '#334155' }}>No tasks yet. Add one to get started.</p>
         ) : (
           <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {tasks.map((task) => (
-              <li key={task.id} style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '12px',
-                marginBottom: '8px',
-                backgroundColor: '#f8fafc',
-                borderRadius: '8px',
-                border: '1px solid #e2e8f0',
-                color: '#334155',
-              }}>
-                <span style={{ fontWeight: '500', overflowWrap: 'anywhere' }}>{task.title}</span>
-                <button
-                  type="button"
-                  onClick={() => deleteTask(task.id)}
-                  disabled={!supabase || deletingTaskId !== null}
-                  style={{
-                    flexShrink: 0,
-                    backgroundColor: '#ef4444',
-                    color: 'white',
-                    border: 'none',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    cursor: !supabase || deletingTaskId !== null ? 'not-allowed' : 'pointer',
-                    fontSize: '13px',
-                    opacity: !supabase || deletingTaskId !== null ? 0.7 : 1,
-                  }}
-                >
-                  {deletingTaskId === task.id ? 'Deleting...' : 'Delete'}
-                </button>
-              </li>
-            ))}
+            {tasks.map((task) => {
+              const overdue = isOverdue(task.due_date)
+              return (
+                <li key={task.id} style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '12px',
+                  marginBottom: '8px',
+                  backgroundColor: '#f8fafc',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0',
+                  color: '#334155',
+                }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+                    <span style={{ fontWeight: '500', overflowWrap: 'anywhere' }}>{task.title}</span>
+                    {task.due_date && (
+                      <span style={{
+                        fontSize: '12px',
+                        color: overdue ? '#dc2626' : '#64748b',
+                        fontWeight: overdue ? '600' : '400',
+                      }}>
+                        📅 {formatDueDate(task.due_date)} {overdue ? '(Overdue)' : ''}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => deleteTask(task.id)}
+                    disabled={!supabase || deletingTaskId !== null}
+                    style={{
+                      flexShrink: 0,
+                      backgroundColor: '#ef4444',
+                      color: 'white',
+                      border: 'none',
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      cursor: !supabase || deletingTaskId !== null ? 'not-allowed' : 'pointer',
+                      fontSize: '13px',
+                      opacity: !supabase || deletingTaskId !== null ? 0.7 : 1,
+                    }}
+                  >
+                    {deletingTaskId === task.id ? 'Deleting...' : 'Delete'}
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
       </div>
